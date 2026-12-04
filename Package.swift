@@ -22,7 +22,10 @@ let package = Package(
     platforms: [.iOS(.v15), .macOS(.v12)],
     products: [
         .library(name: "BillDogFull", targets: ["BillDogFull"]),
-        .library(name: "BillDogEng",  targets: ["BillDogEng"])
+        .library(name: "BillDogEng",  targets: ["BillDogEng"]),
+        // The React Native / Expo / Flutter wrappers' compiled bridge layer, over BillDogFull
+        // (a consumer takes both products). Not for native apps.
+        .library(name: "BillDogHybrid", targets: ["BillDogHybrid"])
     ],
     // No dependencies: BillDogFull links its paywall renderer's Lottie in, and
     //  keeps it out of the module interface.
@@ -30,13 +33,18 @@ let package = Package(
     targets: [
         .binaryTarget(
             name: "BillDogFull",
-            url: "https://github.com/billdogai/billdog-ios-spm/releases/download/v1.2.0-beta.1/BillDogFull.xcframework.zip",
-            checksum: "233abd94ed3d9ea694b1755de1bfe4700f4a8c6b324c4b823f112f2505e3bc1d"
+            url: "https://github.com/billdogai/billdog-ios-spm/releases/download/v1.2.1-beta.1/BillDogFull.xcframework.zip",
+            checksum: "33a9e7222eb01d8ec56dc6c1efba77ac37419dd59ea700b05d6827558a3e3788"
         ),
         .binaryTarget(
             name: "BillDogEng",
-            url: "https://github.com/billdogai/billdog-ios-spm/releases/download/v1.2.0-beta.1/BillDogEng.xcframework.zip",
-            checksum: "75f61903ad597561cb82ed7838c4d45aa1cd0129a5d02deff5707a9c373bd7ca"
+            url: "https://github.com/billdogai/billdog-ios-spm/releases/download/v1.2.1-beta.1/BillDogEng.xcframework.zip",
+            checksum: "5240e793df5beceebd785ace7ae409e65295cbe2c4a27e5c81af5fe870aff039"
+        ),
+        .binaryTarget(
+            name: "BillDogHybrid",
+            url: "https://github.com/billdogai/billdog-ios-spm/releases/download/v1.2.1-beta.1/BillDogHybrid.xcframework.zip",
+            checksum: "fdf130670eacc767d1cd6078708d25ca1484b283bd9384b71531c605f5b1afbc"
         )
     ]
 )

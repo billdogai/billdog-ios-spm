@@ -8,7 +8,7 @@
 
 [BillDog](https://billdog.io) is an all-in-one Monetization, Engagement, and Data platform built for mobile applications. It combines **Paywalls & Billing**, **Product Analytics**, **Session Replay**, **In-App Messaging**, **Push**, and **Surveys** into a single package.
 
-Current release: **`1.2.0-beta.1`**
+Current release: **`1.2.1-beta.1`**
 
 ---
 
@@ -42,7 +42,7 @@ This repository distributes the SDK as **binary XCFrameworks**. There are two pr
 | **WebView** — HTML/CSS paywall renderer + preload pool | ✅ | ❌ |
 | **Survey** — in-app surveys with branching logic | ✅ | ✅ |
 | **Analytics** — events, autocapture, super properties, user properties | ✅ | ✅ |
-| **Session Replay** — screenshot-based replay with privacy masking | ✅ | ✅ |
+| **Session Replay** — masked screen video with touches and checkpoints | ✅ | ✅ |
 | **A/B Test & Feature Flags** — `BillDogABTestManager` | ✅ | ✅ |
 | **Notifications** — push tokens, consent, deep links | ✅ | ✅ |
 | **In-App Messages** — trigger-based modals and banners | ✅ | ✅ |
@@ -60,7 +60,7 @@ This repository distributes the SDK as **binary XCFrameworks**. There are two pr
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/billdogai/billdog-ios-spm.git", from: "1.2.0-beta.1")
+    .package(url: "https://github.com/billdogai/billdog-ios-spm.git", from: "1.2.1-beta.1")
 ]
 ```
 
@@ -76,7 +76,7 @@ In Xcode:
 
 1. **File** → **Add Package Dependencies…**
 2. Enter `https://github.com/billdogai/billdog-ios-spm.git`
-3. Choose **Exact Version** `1.2.0-beta.1` (pre-release versions are not picked up by "Up to Next Major").
+3. Choose **Exact Version** `1.2.1-beta.1` (pre-release versions are not picked up by "Up to Next Major").
 4. Add **either** `BillDogFull` **or** `BillDogEng` to your app target.
 
 `BillDogFull` transitively resolves [lottie-ios](https://github.com/airbnb/lottie-ios) 4.4.0+ for animated paywall content. `BillDogEng` has no third-party dependencies.
@@ -170,14 +170,14 @@ analytics?.optOut()   // stop collection
 analytics?.optIn()    // resume
 ```
 
-`optOut()` also stops session replay recording, not only its upload, and it
-covers both recorders: the `$snapshot` recorder (`BillDogReplayManager`) and the
-video recorder (`BillDog.shared.replay`). Frames, touches and chunks are
+`optOut()` also stops session replay recording, not only its upload, however
+it was started (the dashboard's switch, `BillDogConfig.sessionReplay` or
+`BillDog.shared.replay`: they drive one recorder). Frames, touches and chunks are
 discarded, not sent, including those already waiting in an upload queue: replay
 frames queued or dead-lettered in analytics (whatever the dashboard's "Clear on
 Opt-Out" says) and video chunks waiting to upload, even when the video recorder
 was not set up in that launch. Only a request already on the wire is out of
-reach. The opt-out is persisted, so neither recorder starts on a later launch
+reach. The opt-out is persisted, so the recorder does not start on a later launch
 while the user stays opted out. `optIn()` resumes whatever the host had
 switched on as a new recording, under a new session id, with sampling rolled
 again. Nothing captured before the opt-out comes back.
@@ -484,12 +484,16 @@ analytics.addPlugin(DataMaskingPlugin())
 <summary>📹 Session Replay — both products</summary>
 <br>
 
-Screenshot-based replay with interaction capture. Off by default; every privacy knob defaults to **masked**.
+Masked screen video (H.264) with touches and checkpoints. Off by default. There is one recorder, and three ways to turn it on; however many you use, a session is recorded once:
 
-With `BillDogFull`, use the facade handle:
+* the dashboard's **Session Replay** switch, for a registered `BillDogReplayManager` (`BillDog.shared.use(module: BillDogReplayManager())`): its sample rate and masking (inputs masked, text not, unless the dashboard says so);
+* `BillDogConfig.sessionReplay` with `enabled: true`: your own recording, and the dashboard's switch is then ignored;
+* `BillDog.shared.replay.start()`: your own recording. Called while the dashboard's recording runs, it takes that recording over (with your options, if you `configure` them) rather than starting a second one, and the switch does not start or replace it afterwards.
+
+With `BillDogFull`, the facade handle (its options mask everything by default):
 
 ```swift
-var options = BillDogReplayOptions(projectId: "your_project_id")
+var options = BillDogReplayOptions(projectId: "")   // the API key decides the project
 options.triggerMode  = .session          // or .bufferUntilError
 options.quality      = .medium
 options.maskAllText  = true              // default
@@ -501,7 +505,7 @@ BillDog.shared.replay.start()
 
 Handle API: `start()`, `stop()`, `markCheckpoint(_:metadata:)`, `linkIdentity(distinctId:)`, `capture(reason:)`, `skipCurrentScreen()`, `maskView(_:)`, `unmaskView(_:)`, `optIntoCapture()`, `openLocalViewer()`.
 
-With `BillDogEng`, drive `BillDogReplayManager` directly.
+With `BillDogEng`, register `BillDogReplayManager` (the dashboard's switch and `BillDogConfig.sessionReplay`), or drive the recorder directly through `SessionReplayManager.shared` (same API as the handle).
 
 ### Privacy masking
 
