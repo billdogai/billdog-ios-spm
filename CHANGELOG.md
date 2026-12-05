@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — `BillDogEventBus.isSubscribed(_:)`
+
+- `BillDogEventBus.shared.isSubscribed(id)` is true while a subscription id is still registered (`clear()`, run by `BillDog.reset()`, removes every one), as on Android. The React Native, Expo, Flutter and Capacitor bridges use it to keep their bus subscriptions across configure instead of swapping them, which could lose an event sent while configure ran.
+
 ## [1.2.1-beta.1] - 2026-12-04
 
 ### Fixed — a purchase answered restored is not reported as a sale

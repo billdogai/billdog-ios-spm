@@ -84,10 +84,10 @@ In Xcode:
 ### CocoaPods
 
 ```ruby
-pod 'BillDogFull', '<version>'   # or 'BillDogEng'; name the exact pre-release version
+pod 'BillDogFull', '1.2.0-beta.1'   # or 'BillDogEng'; the last version on CocoaPods
 ```
 
-**CocoaPods trunk stops accepting new pods on 2 December 2026.** BillDog versions released after that are on Swift Package Manager only: use SPM for a new project, and move a CocoaPods app to SPM to keep updating. React Native, Expo and Flutter apps are not affected: their pods download the SDK from the `billdog-ios-spm` releases themselves.
+**CocoaPods trunk has been read-only since 2 December 2026**, so `1.2.0-beta.1` is the last BillDog version on CocoaPods. Later versions are on Swift Package Manager only: use SPM for a new project, and move a CocoaPods app to SPM to keep updating. React Native, Expo and Flutter apps are not affected: their pods download the SDK from the `billdog-ios-spm` releases themselves.
 
 ---
 
@@ -316,6 +316,47 @@ case .failed(let error):                              break
 
 // Restore
 let restore = try await BillDog.shared.restorePurchases()   // RestoreResult
+```
+
+### Web checkout
+
+`purchaseViaWeb(productId:from:)` opens BillDog's web checkout and returns a
+redemption token. It, a paywall's web checkout and a paywall's custom checkout
+follow Apple's external purchase rules:
+
+- **US storefront:** the checkout opens in the in-app sheet.
+- **Other storefronts:** unavailable until you enrol in Apple's program, add the
+  "StoreKit External Purchases or Offers" capability, and BillDog support turns
+  on external purchase compliance for your app. With it on, the SDK shows
+  Apple's notice first (declining it throws `WebCheckoutError.cancelled`) and
+  the checkout opens in the default browser.
+- **Unavailable:** nothing is created and `purchaseViaWeb` throws
+  `WebCheckoutManager.ExternalPurchaseUnavailable` with a `reason`
+  (`storefront_disabled`, `not_eligible`, …). Hide your web checkout button.
+  A paywall reports a failed purchase.
+
+`BillDogConfig(externalPurchases:)` is `.followDashboard` (the default, your
+app's compliance setting) or `.off` (never run Apple's flow; web checkout then
+opens only in the US storefront). Full guide:
+[billdog.io/docs/web-checkout](https://billdog.io/docs/web-checkout#external-purchase-rules).
+
+### Listening to SDK events
+
+`BillDogEventBus.shared.subscribe(_:handler:)` delivers the SDK's own events
+in-process (`BillDogEventBus.EventTypes`). Failure and restore events:
+
+| Event | Carries |
+| :--- | :--- |
+| `purchase_failed` | `error`, `error_code` (the wire code: `STORE_ERROR`, `NETWORK_ERROR`, `REAUTH_REQUIRED`, …) |
+| `restore_completed` | `restored_count`, `product_ids`, `items` |
+| `restore_failed` | `error_code`, `message` (bus only; analytics does not record it) |
+| `web_checkout_failed` | `reason` (`missing_redemption_token`, `no_app_user`, or the redemption's outcome). A cancelled checkout reports nothing. |
+
+```swift
+let id = BillDogEventBus.shared.subscribe(BillDogEventBus.EventTypes.restoreFailed) { event in
+    print(event.properties["error_code"] ?? "")
+}
+BillDogEventBus.shared.unsubscribe(id)
 ```
 
 ### Your own purchase flow (a `PurchaseController`)
