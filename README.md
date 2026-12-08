@@ -1,7 +1,7 @@
 # BillDog iOS SDK
 
 [![GitHub Release](https://img.shields.io/github/v/release/billdogai/billdog-ios-spm?include_prereleases&label=beta)](https://github.com/billdogai/billdog-ios-spm/releases)
-[![Swift](https://img.shields.io/badge/Swift-5.7+-orange.svg)](https://swift.org)
+[![Xcode](https://img.shields.io/badge/Xcode-27.2+-orange.svg)](https://developer.apple.com/xcode/)
 [![Platforms](https://img.shields.io/badge/Platforms-iOS%2015+-blue.svg)](https://developer.apple.com)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-billdog.io%2Fdocs%2Fios-black)](https://billdog.io/docs/ios)
@@ -19,7 +19,7 @@ This repository distributes the SDK as **binary XCFrameworks**. There are two pr
 | Product | Use when | Import |
 | :--- | :--- | :--- |
 | **`BillDogFull`** | You need paywalls, StoreKit purchases, offline caching, and the engagement suite. | `import BillDogFull` |
-| **`BillDogEng`** | Engagement only — no StoreKit, no Lottie, no paywall rendering. | `import BillDogEng` |
+| **`BillDogEng`** | Engagement only — no paywalls, no purchase flow, no Lottie. It records the purchases your app makes with StoreKit and never finishes them. | `import BillDogEng` |
 
 > **Each product ships as ONE Swift module.** Sub-module imports such as `import BillDogAnalytics` or `import BillDogPaywall` are **not** available to binary consumers — every public type lives in the single `BillDogFull` / `BillDogEng` module. A single import gives you the whole surface.
 
@@ -29,7 +29,7 @@ This repository distributes the SDK as **binary XCFrameworks**. There are two pr
 > + import BillDogFull
 > ```
 
-> The two products **cannot be linked into the same target** — the SDK emits a compile-time `#error` if both compilation conditions are set.
+> Link only one of the two products into a target, never both.
 
 ### Capability matrix
 
@@ -76,10 +76,10 @@ In Xcode:
 
 1. **File** → **Add Package Dependencies…**
 2. Enter `https://github.com/billdogai/billdog-ios-spm.git`
-3. Choose **Exact Version** `1.2.1-beta.1` (pre-release versions are not picked up by "Up to Next Major").
+3. Choose **Exact Version** `1.2.1-beta.1`.
 4. Add **either** `BillDogFull` **or** `BillDogEng` to your app target.
 
-`BillDogFull` transitively resolves [lottie-ios](https://github.com/airbnb/lottie-ios) 4.4.0+ for animated paywall content. `BillDogEng` has no third-party dependencies.
+The package has no dependencies of its own: Lottie is built into `BillDogFull`.
 
 ### CocoaPods
 
@@ -89,11 +89,18 @@ pod 'BillDogFull', '1.2.0-beta.1'   # or 'BillDogEng'; the last version on Cocoa
 
 **CocoaPods trunk has been read-only since 2 December 2026**, so `1.2.0-beta.1` is the last BillDog version on CocoaPods. Later versions are on Swift Package Manager only: use SPM for a new project, and move a CocoaPods app to SPM to keep updating. React Native, Expo and Flutter apps are not affected: their pods download the SDK from the `billdog-ios-spm` releases themselves.
 
+On CocoaPods, `configure()` registers neither analytics nor push. Without these lines after it, no event leaves the device:
+
+```swift
+BillDog.shared.use(module: BillDogAnalyticsManager())
+BillDog.shared.use(module: BillDogNotificationsManager.shared)
+```
+
 ---
 
 ## 🚀 Quick Start — `BillDogFull`
 
-Configure once at launch. That alone records analytics — your `trackEvent` calls and the SDK's own paywall, purchase and app-lifecycle events — because `configure()` registers the analytics module for you. Register the other optional modules you use.
+Configure once at launch, with your project's **public** key (`bd_public_test_…` or `bd_public_live_…`). The secret key is for your server only. `configure()` registers analytics, push and the cache for you, so `trackEvent` and the SDK's own paywall, purchase and app-lifecycle events are recorded. Register the other modules you use.
 
 ```swift
 import SwiftUI
@@ -103,18 +110,12 @@ import BillDogFull
 struct MyApp: App {
     init() {
         BillDog.shared.configure(
-            config: BillDogConfig(
-                apiKey: "your_api_key",
-                enableLogging: true,
-                environment: .production
-            )
+            config: BillDogConfig(apiKey: "your_api_key", enableLogging: true)
         )
 
-        // Analytics is registered by configure(). The rest are opt-in.
-        BillDog.shared.use(module: BillDogNotificationsManager.shared)
+        // Only the ones you use
         BillDog.shared.use(module: BillDogInAppMessagesManager.shared)
         BillDog.shared.use(module: BillDogVirtualCurrencyManager.shared)
-        BillDog.shared.use(module: BillDogCachingManager())
         BillDog.shared.use(module: BillDogWebViewManager.shared)
     }
 
@@ -127,47 +128,54 @@ struct MyApp: App {
 ### Identity & entitlements
 
 ```swift
-// Identify a user — links the anonymous session to an account.
+// After your own sign-in. Purchases, access and analytics all follow this user.
+// Use an id like user_<uuid>, the same one on every device.
 Task {
-    let result = try await BillDog.shared.identify(userId: "user_uuid_123")
-    print("New user? \(result.isNewUser)")
-    print("Premium? \(result.customerInfo.hasEntitlement("premium"))")
+    do {
+        let result = try await BillDog.shared.logIn("user_3f2b8c1e-5d47-4a90-9b6e-2c7f10a8d934")
+        print("Premium? \(result.customerInfo.hasEntitlement("premium"))")
+    } catch {
+        print("Login failed: \(error)")   // retry before you sell anything
+    }
 }
 
-// Read cached entitlement state at any time.
+// Check access at any time (cached, refreshed for you).
 Task {
-    let customerInfo = try await BillDog.shared.getCustomerInfo()
-    if customerInfo.hasEntitlement("premium") {
+    let customerInfo = try? await BillDog.shared.getCustomerInfo()
+    if customerInfo?.hasEntitlement("premium") == true {
         // Unlock premium content
     }
-    // Also available:
-    //   customerInfo.hasActiveSubscription        -> Bool
-    //   customerInfo.entitlements                 -> [EntitlementInfo]
-    //   customerInfo.activeSubscriptions          -> [String]
 }
+```
 
-// Reset identity on logout.
+```swift
+// When the user signs out: the SDK continues as a new guest.
 BillDog.shared.logOut()
+// Also lock paid features in your own UI: offline, the SDK sends no update.
 ```
 
 ### Privacy controls
 
-Consent is server-authoritative and lives on the core facade:
+If your app must ask first, require consent before `configure()`, then pass on the user's own answer. Both are stored on the device.
 
 ```swift
-BillDog.shared.setConsentRequired(true)
-BillDog.shared.setConsentGiven(true)
+BillDog.shared.setConsentRequired(true)        // before configure()
 ```
+
+```swift
+BillDog.shared.setConsentGiven(userAccepted)   // from your consent screen
+```
+
+That one answer covers analytics, session replay, surveys and messaging. `setConsent(for:granted:)` sets a single purpose. Registering a push token needs the general answer: a `.messaging` yes alone is not enough. For push without tracking, set the purposes the user refused to `false`, then pass the general yes.
 
 Analytics opt-out is per-module:
 
 ```swift
-let analytics = BillDog.shared.getModules()
-    .compactMap { $0 as? BillDogAnalyticsManager }
-    .first
+BillDog.shared.analytics?.optOut()   // the user opted out: stop collection
+```
 
-analytics?.optOut()   // stop collection
-analytics?.optIn()    // resume
+```swift
+BillDog.shared.analytics?.optIn()    // the user opted back in
 ```
 
 `optOut()` also stops session replay recording, not only its upload, however
@@ -186,27 +194,33 @@ again. Nothing captured before the opt-out comes back.
 
 ## 🚀 Quick Start — `BillDogEng`
 
-`BillDogEng` does **not** contain the `BillDog` facade class (it lives in the paywall module). Configure each manager directly:
+`BillDogEng` has no `BillDog` class. Its entry point is `BillDogEngSDK`: configure it once at launch, then register each module you use. A module you only create or configure yourself sends nothing.
 
 ```swift
 import BillDogEng
 
-let config = BillDogConfig(apiKey: "your_api_key", enableLogging: true, environment: .production)
+/// The module instances your app keeps and calls.
+enum Engagement {
+    static let analytics = BillDogAnalyticsManager()
+    static let abTest = BillDogABTestManager()
+}
 
-let analytics = BillDogAnalyticsManager()
-analytics.configure(config: config)
-
-let abTest = BillDogABTestManager()
-abTest.configure(config: config)
-
-BillDogNotificationsManager.shared.configure(config: config)
-BillDogInAppMessagesManager.shared.configure(config: config)
+// Call it at launch
+func startBillDog() {
+    BillDogEngSDK.configure(config: BillDogConfig(apiKey: "your_api_key"))
+    BillDogEngSDK.use(module: Engagement.analytics)
+    BillDogEngSDK.use(module: Engagement.abTest)
+    BillDogEngSDK.use(module: BillDogNotificationsManager.shared)
+    BillDogEngSDK.use(module: BillDogInAppMessagesManager.shared)
+}
 ```
+
+Sign users in with `BillDogEngSDK.logIn(_:)` and out with `BillDogEngSDK.logOut()`. `logIn` alone does not create a new user in BillDog: copy `startSession` from the [iOS Eng guide](https://billdog.io/docs/ios-eng), which does. The guide also covers recording your StoreKit purchases.
 
 Feature flags and experiments (available in both `BillDogFull` and `BillDogEng`). With `BillDogFull`, `BillDog.shared.abTest` is the manager — created on first use, evaluated for the SDK's current identity (no `setUserId` needed). It is not created at `configure()` because its fetch enrols the user in every running experiment.
 
 ```swift
-let abTest = BillDog.shared.abTest     // BillDogFull; with BillDogEng, the manager configured above
+let abTest = BillDog.shared.abTest     // BillDogFull; with BillDogEng, Engagement.abTest
 
 // Wait for this launch's flags (default timeout 5 s). false: timed out or
 // failed, and the getters answer from the previous launch's cache.
@@ -219,9 +233,12 @@ if abTest.getFeatureFlag(key: "new_onboarding") {
 let variant = abTest.getFeatureFlagVariant(key: "checkout_copy")     // String?
 let payload = abTest.getFeatureFlagPayload(key: "checkout_copy")     // Any?
 
-let assignment = await abTest.getVariant(experimentId: "exp_123")
-abTest.trackImpression(experimentId: "exp_123")
-abTest.trackConversion(experimentId: "exp_123", value: 9.99)
+let assignment = await abTest.getVariant(experimentId: "YOUR_EXPERIMENT_ID")
+abTest.trackImpression(experimentId: "YOUR_EXPERIMENT_ID")   // when you show the variant
+```
+
+```swift
+abTest.trackConversion(experimentId: "YOUR_EXPERIMENT_ID")   // when the user reaches the goal
 ```
 
 ---
@@ -232,6 +249,8 @@ abTest.trackConversion(experimentId: "exp_123", value: 9.99)
 <summary>💳 Paywalls &amp; Billing — <code>BillDogFull</code> only</summary>
 <br>
 
+First connect the App Store and attach your products to an entitlement ([App Store setup](https://billdog.io/docs/app-store-setup)). Until then a customer can pay and get no access.
+
 ### Present a paywall (SwiftUI)
 
 ```swift
@@ -239,31 +258,20 @@ import SwiftUI
 import BillDogFull
 
 struct ContentView: View {
-    @State private var showPaywall = false
-    @State private var paywallConfig: PaywallConfiguration?
-
     var body: some View {
         Button("Show Premium") {
             Task {
-                paywallConfig = try? await BillDog.shared.fetchPaywall(identifier: "premium_offer")
-                showPaywall = paywallConfig != nil
-            }
-        }
-        .sheet(isPresented: $showPaywall) {
-            if let config = paywallConfig {
-                PaywallView(
-                    configuration: config,
-                    onButtonPress: { componentId, action in
-                        if action == "dismiss" { showPaywall = false }
-                    }
-                )
+                let shown = await BillDog.shared.presentPaywall(identifier: "premium_offer")
+                if !shown {
+                    print("Paywall not shown: check the connection and the identifier")
+                }
             }
         }
     }
 }
 ```
 
-`PaywallView` also accepts `offering:`, `trialEligibility:`, and `enableLogging:` — all optional.
+`presentPaywall` loads App Store prices, runs the Buy and Restore buttons and closes the paywall. A `PaywallView` you embed yourself buys and restores only when you pass no `onButtonPress`, and closing it is up to you. With `onButtonPress`, your code handles every tap: `"purchase"`, `"restore"`, `"close"`.
 
 ### Present a paywall (UIKit)
 
@@ -280,7 +288,7 @@ BillDog.shared.presentPaywall(
         onError:    { error in print("failed: \(error)") },
         onSkip:     { reason in print("skipped: \(reason)") },
         onPurchaseSuccess: { productId in
-            .dismiss   // PostPurchaseBehavior
+            .close   // or .keepOpen
         }
     )
 )
@@ -288,34 +296,46 @@ BillDog.shared.presentPaywall(
 
 ### Purchases
 
+`package` comes from an offering: `BillDog.shared.currentOffering?.packages`, after `getOfferings()`.
+
 ```swift
-// By product id
-let result = try await BillDog.shared.purchase(productId: "pro_yearly")
+do {
+    switch try await BillDog.shared.purchase(package: package) {   // or purchase(productId:)
+    case .purchased, .restored:
+        // Unlock from the entitlement, not from this result
+        print("Premium: \(BillDog.shared.hasEntitlement("premium"))")
+    case .cancelled:
+        break
+    case .pending:
+        print("Waiting for approval")   // Ask to Buy: unlock nothing yet
+    case .failed(let error):
+        // The App Store charged, but BillDog refused to record it.
+        // Show your support contact; don't offer to buy again.
+        print("Contact support: \(error)")
+    }
+} catch {
+    // Not proof that nothing was charged: ask the server before you offer to buy again
+    let customerInfo = try? await BillDog.shared.getCustomerInfo(forceRefresh: true)
+    print("Premium: \(customerInfo?.hasEntitlement("premium") == true)")
+}
+```
 
-// By package from an offering
-let result = try await BillDog.shared.purchase(package: package)
+To apply an offer, pass parameters. Use one offer per purchase. If BillDog can't apply it, the purchase goes ahead at the standard price.
 
-// Advanced StoreKit 2 parameters
+```swift
 let params = PurchaseParams.Builder(productId: "pro_yearly")
-    .with(promoOfferId: "intro_2024")
-    .with(winBackOfferId: "winback_30off")
-    .with(appAccountToken: UUID())
-    .with(quantity: 1)
-    .with(isPersonalizedOffer: true)   // EEA disclosure
+    .with(promoOfferId: "promo_30off")   // or .with(winBackOfferId:), iOS 18+
     .build()
 
-let result = try await BillDog.shared.purchase(params: params)
+let result = try await BillDog.shared.purchase(params: params)   // handle it as above
+```
 
-switch result {
-case .purchased(let transactionId, let productId, _): break
-case .restored(let transactionId, let productId, _):  break
-case .cancelled:                                      break   // never surfaced as .failed
-case .pending:                                        break   // Ask-to-Buy / deferred
-case .failed(let error):                              break
-}
+Restore from a button only: it can show the App Store sign-in sheet. A restore is not proof of access, so check the entitlement after it.
 
-// Restore
-let restore = try await BillDog.shared.restorePurchases()   // RestoreResult
+```swift
+_ = try await BillDog.shared.restorePurchases()
+let customerInfo = try await BillDog.shared.getCustomerInfo()
+print("Premium: \(customerInfo.hasEntitlement("premium"))")
 ```
 
 ### Web checkout
@@ -364,46 +384,25 @@ BillDogEventBus.shared.unsubscribe(id)
 Every BillDog purchase entry point — paywall buttons, `purchase(productId:)`,
 `purchase(package:)`, `purchase(params:)`, consumables — reaches your controller.
 Your app runs StoreKit and **finishes its own transactions**; BillDog never does.
-BillDog records the purchase by posting its store evidence, which the server
-verifies with Apple. Return the evidence when you have it:
+BillDog records the purchase from its App Store transaction, which the server
+verifies with Apple.
 
 ```swift
-final class MyPurchaseController: PurchaseControllerProtocol {
-    func purchase(request: PurchaseRequest) async throws -> PurchaseOutcome {
-        let product = try await Product.products(for: [request.params.productId]).first!
-        var options: Set<Product.PurchaseOption> = []
-        // Optional: bind the purchase to the BillDog customer.
-        if let token = request.storeAccountToken { options.insert(.appAccountToken(token)) }
-        switch try await product.purchase(options: options) {
-        case .success(let verification):
-            if case .verified(let transaction) = verification { await transaction.finish() }
-            let evidence = StoreEvidence(verification)
-            return PurchaseOutcome(.purchased(transactionId: evidence.transactionId ?? "",
-                                              productId: product.id, originalTransactionId: nil),
-                                   evidence: [evidence])
-        case .userCancelled: return PurchaseOutcome(.cancelled)   // never .failed
-        case .pending:       return PurchaseOutcome(.pending)     // Ask to Buy
-        @unknown default:    return PurchaseOutcome(.cancelled)
-        }
-    }
-
-    // The two original requirements still apply; `purchase(request:)` defaults to them.
-    func purchase(productId: String) async throws -> PurchaseResult { .cancelled }
-    func restorePurchases() async throws -> RestoreResult { .restored(items: []) }
-
-    var storeKitVersion: HostStoreKitVersion { .storeKit2 }   // .storeKit1 keeps BillDog's SK1 observer
-}
-
 BillDog.shared.configure(
     config: BillDogConfig(apiKey: "your_api_key"),
-    purchaseController: MyPurchaseController()
+    purchaseController: MyPurchaseController()   // your PurchaseControllerProtocol class
 )
 ```
 
-Without evidence, BillDog derives it from StoreKit by the result's transaction id.
-A request needing `quantity > 1` or a win-back offer is refused with a typed error
-unless the controller declares that capability (`capabilities`). A purchase you
-make outside a controller is recorded with `BillDog.shared.recordPurchase(verification)`.
+Copy the complete controller from the [iOS guide](https://billdog.io/docs/ios) (Paywalls & Billing). If you write your own:
+
+- Return `.purchased` only for a transaction StoreKit verified, with `StoreEvidence(verification)` as its evidence. A cancel is `.cancelled`, never `.failed`; Ask to Buy is `.pending`.
+- In `purchase(request:)`, first refuse what `request.missingHardCapability(capabilities)` names (a quantity above 1, a win-back offer). Only the default implementation does this for you.
+- In `restorePurchases()`, list what was restored. A paywall treats `.restored(items: [])` as "nothing to restore".
+- Listen to `Transaction.updates` from launch and finish what it delivers (renewals, Ask to Buy approvals), unless RevenueCat or another library does.
+
+Record a purchase you make outside a controller with
+`try await BillDog.shared.recordPurchase(verification)`.
 
 ### Rendering tiers
 
@@ -412,7 +411,7 @@ make outside a controller is recorded with `BillDog.shared.recordPurchase(verifi
 | **Native** | SwiftUI | Best performance; JSON-to-native conversion |
 | **WebView** | HTML/CSS | Complex CSS-only effects |
 
-Supported component types: Text, Image, Button, Stack, Package, Price, Icon (SF Symbols), Video.
+The native renderer draws text, images, icons, buttons, stacks, packages, video, Lottie, tabs, toggles, checkboxes, segmented pickers, carousels and countdown timers, among others.
 
 </details>
 
@@ -424,14 +423,12 @@ Supported component types: Text, Image, Button, Stack, Package, Price, Icon (SF 
 let offerings: [Offering] = try await BillDog.shared.fetchOfferings()
 ```
 
-`fetchOfferings()` takes no arguments — it returns every offering configured for the project, resolved against the local cache. Use `OfferingManager` directly if you need `forceRefresh`.
+`fetchOfferings()` takes no arguments and answers from the local cache when it can. `BillDog.shared.currentOffering` is then the offering the server selected for this user, or `nil`. To build your own paywall UI from it, see [headless paywalls](https://billdog.io/docs/headless-paywalls).
 
-Cache statistics come from the caching module instance you registered:
+`configure()` sets up the cache. Read its statistics after that:
 
 ```swift
-let caching = BillDogCachingManager()
-BillDog.shared.use(module: caching)
-
+let caching = BillDogCachingManager.shared
 let stats = caching.getCacheStats()
 print("paywalls: \(stats.paywallCount), surveys: \(stats.surveyCount)")
 print("assets: \(stats.assetCount), bytes: \(stats.totalSizeBytes)")
@@ -471,9 +468,7 @@ analytics.setUserProperties(["tier": "vip"])
 analytics.incrementUserProperty("songs_count", by: 1.0)
 analytics.unionUserProperty("favorite_genres", values: ["rock", "jazz"])
 
-// Identity
-analytics.identify(userId: "user_uuid_123")
-analytics.alias(newId: "user_uuid_123", previousId: analytics.getDistinctId())
+// The id events go out under
 let distinctId = analytics.getDistinctId()
 
 // Queue control
@@ -485,6 +480,8 @@ analytics.timeEvent("level_completed")
 // … later …
 analytics.track(event: BillDogAnalyticsEvent(name: "level_completed", properties: ["level_number": 5]))
 ```
+
+Sign users in with `BillDog.shared.logIn`, which identifies analytics too. With `BillDogFull`, don't call `analytics.identify`: purchases and access stay with the guest until the next launch. You don't need `alias`: it never moves purchases or access.
 
 To use an instance of your own (a custom store directory, or your own `AnalyticsModuleInterface` pipeline), pass it to `BillDog.shared.use(module:)` at launch: registered before `configure()`, the SDK registers none; registered after, it replaces the SDK's, which stops recording and leaves its queued events to yours.
 
@@ -550,10 +547,10 @@ With `BillDogEng`, register `BillDogReplayManager` (the dashboard's switch and `
 
 ### Privacy masking
 
-* Mask a view programmatically: `BillDog.shared.replay.maskView(mySensitiveView)`
-* Or set the view's `accessibilityIdentifier` to `billdog-replay-mask` (`billdog-replay-unmask` opts back in).
-* Mask whole classes via `options.maskedClassNames` / `unmaskedClassNames`.
-* Secure text entry fields are masked automatically.
+* UIKit: put `bd-mask` in a view's `accessibilityIdentifier`. The view and everything inside it are covered, however the recording started.
+* SwiftUI: use `.billDogReplayMask()`.
+* From code: `BillDog.shared.replay.maskView(mySensitiveView)`, or whole classes with `options.maskedClassNames`.
+* Secure text fields are always covered. A recording the dashboard's switch starts does not mask text or images unless the dashboard says so: mark every private view.
 
 </details>
 
@@ -567,8 +564,14 @@ let messages = BillDogInAppMessagesManager.shared
 // Evaluate and display messages matching a trigger
 messages.checkForMessages(trigger: "checkout_abandoned", properties: ["cart_value": 49.99])
 
-// Suppress display during critical flows
+// Hold messages back while checkout is open
 messages.paused = true
+```
+
+```swift
+// Checkout closed
+messages.paused = false
+messages.showNextMessage()
 ```
 
 </details>
@@ -582,16 +585,22 @@ With `BillDogFull`:
 ```swift
 if let presenter = BillDog.getSurveyPresenter() {
     presenter.present(
-        surveyId: "onboarding_survey",
+        surveyId: "YOUR_SURVEY_ID",   // the UUID in the dashboard URL: /dashboard/surveys/<id>/edit
         from: self,
-        customerId: "user-123"
+        customerId: userId            // the id you passed to logIn; nil for a guest
     )
 }
 ```
 
-Full signature: `present(surveyId:from:handler:customerId:anonymousId:customVariables:interceptConfig:)` — everything after `from:` is optional. Pass a `SurveyPresentationHandler` for `onPresent` / `onDismiss` / `onComplete` / `onError` / `onAnswerChanged`.
+Full signature: `present(surveyId:from:handler:customerId:anonymousId:customVariables:interceptConfig:)` — everything after `from:` is optional. Leave `customerId` out with BillDog Auth, and when your user ids are plain UUIDs. Pass a `SurveyPresentationHandler` for `onPresent` / `onDismiss` / `onComplete` / `onError` / `onNotPresented` / `onAnswerChanged`.
 
-With `BillDogEng`, construct `BillDogSurveyPresenter(surveyManager:)` yourself.
+With `BillDogEng`, keep a presenter of your own:
+
+```swift
+let presenter = BillDogSurveyPresenter(
+    surveyManager: BillDogSurveyManager(apiClient: BillDogRuntime.shared.apiClient)
+)
+```
 
 </details>
 
@@ -599,21 +608,30 @@ With `BillDogEng`, construct `BillDogSurveyPresenter(surveyManager:)` yourself.
 <summary>🔔 Push Notifications — both products</summary>
 <br>
 
+Add the **Push Notifications** capability in Xcode and your APNs key in the dashboard ([Notifications](https://billdog.io/docs/notifications)). Then:
+
 ```swift
-let notifications = BillDogNotificationsManager.shared
+// 1. At launch, after configure: records opens and runs a push's tap action.
+//    Skip it if your app has its own UNUserNotificationCenterDelegate (see the guide).
+BillDogNotificationsManager.shared.foregroundHandler.install()
 
-// Marketing consent
-notifications.setConsentRequired(true)
-notifications.setConsentGiven(true)
+// 2. When you want to ask: shows the permission prompt, then asks Apple for the token
+Task { await BillDogNotificationsManager.shared.pushSubscription.optIn() }
 
-// Sync the APNs device token (String form)
-notifications.pushSubscription.updateToken(tokenString)
-
-// Opt out of push without clearing the token
-notifications.pushSubscription.optOut()
+// 3. In your AppDelegate: register the token. Without this no push arrives.
+func application(_ application: UIApplication,
+                 didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+    Task {
+        do {
+            try await BillDog.shared.setDeviceToken(deviceToken)   // BillDogEng: BillDogEngSDK.setDeviceToken
+        } catch {
+            print("Push token not registered: \(error)")
+        }
+    }
+}
 ```
 
-`pushSubscription` requires iOS 15+.
+`pushSubscription.optOut()` stops push for this device and keeps the token. `pushSubscription.updateToken(_:)` sends nothing to BillDog. If you [require consent](#privacy-controls), `setDeviceToken` throws until the user has given it.
 
 </details>
 
@@ -621,19 +639,34 @@ notifications.pushSubscription.optOut()
 <summary>🪙 Virtual Currency — <code>BillDogFull</code> only</summary>
 <br>
 
-Server-backed wallet; local storage is a read-through cache only.
+The app reads balances. Your server grants and spends, with the secret key: `grantCurrency`, `addBalance` and the other write methods always throw in the app.
 
 ```swift
-let wallet = BillDogVirtualCurrencyManager.shared
-
-let balance: Double = try await wallet.getBalance(currencyId: "gems")
-
-let newBalance: Double = try await wallet.grantCurrency(
-    currencyId: "gems",
-    amount: 50,
-    reason: "daily_reward"
-)
+do {
+    let balance = try await BillDogVirtualCurrencyManager.shared.getBalance(currencyId: "GEMS")
+    print("Balance: \(balance)")
+} catch {
+    print("Balance unavailable: \(error)")
+}
 ```
+
+From your server:
+
+```bash
+curl -X POST https://api.billdog.io/v1/virtual-currency/transactions \
+  -H "X-BillDog-API-Key: $BILLDOG_SECRET_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "app_user_id": "user_3f2b8c1e-5d47-4a90-9b6e-2c7f10a8d934",
+    "currency_id": "GEMS",
+    "amount": 50,
+    "type": "GRANT",
+    "reason": "daily_reward",
+    "idempotency_key": "daily_reward:2026-12-08:user_3f2b8c1e-5d47-4a90-9b6e-2c7f10a8d934"
+  }'
+```
+
+Use one `idempotency_key` per grant and send the same key on a retry: the currency is granted once.
 
 </details>
 
@@ -644,53 +677,61 @@ let newBalance: Double = try await wallet.grantCurrency(
 Sign-in, sessions and second factors, in the app. The refresh token is held in
 the **Keychain**; the session token stays in memory and is refreshed for you.
 
-> **Available in `1.1.0-beta.3` and later.** Precompiled `BillDogFull` and `BillDogEng`
-> XCFramework binaries include `BillDogAuth` out of the box with zero additional configuration.
-
-`BillDogAuth` is re-exported by both umbrellas, so `import BillDogFull` or
-`import BillDogEng` is enough. On `BillDogEng` it registers itself. On
-`BillDogFull`, register it like any other optional module:
+`BillDogAuth` is in both products. Register it once, after configure:
 
 ```swift
-BillDog.shared.use(module: BillDogAuth.shared)
+BillDog.shared.use(module: BillDogAuth.shared)   // BillDogEng: BillDogEngSDK.use(module: BillDogAuth.shared)
 ```
 
+A signed-in session already names the user, so don't call `logIn` as well. What happens to a guest's purchases: [BillDog Auth](https://billdog.io/docs/auth#guest-purchases).
+
 ### Signing in
+
+`showHome`, `askForCode` and `showError` are your own functions.
 
 ```swift
 import BillDogFull
 
-do {
-    let session = try await BillDogAuth.shared.attempt(
-        identifier: "ada@example.com",
-        strategy: .password,
-        password: password
-    )
-    print(session)
-} catch BillDogAuth.AuthError.mfaRequired(let token, _) {
-    // First factor accepted. Finish with the second, passing the token back —
-    // it is what proves the password was already verified.
-    let session = try await BillDogAuth.shared.attempt(
-        identifier: "ada@example.com",
-        strategy: .totp,
-        code: code,
-        mfaToken: token
-    )
-    print(session)
-} catch BillDogAuth.AuthError.invalidCredentials {
-    // Deliberately identical whether the identifier exists or not.
+// From your sign-in button
+func signIn(email: String, password: String) async {
+    do {
+        _ = try await BillDogAuth.shared.attempt(
+            identifier: email,
+            strategy: .password,
+            password: password
+        )
+        showHome()
+    } catch BillDogAuth.AuthError.mfaRequired(let token, _) {
+        askForCode(mfaToken: token)   // the password was right: ask for the second factor
+    } catch {
+        // .invalidCredentials is the same whether the identifier exists or not
+        showError(error)
+    }
+}
+
+// From your code screen. A wrong code spends mfaToken: start again at the password.
+func submitSecondFactor(code: String, mfaToken: String) async {
+    do {
+        _ = try await BillDogAuth.shared.completeSecondFactor(code: code, mfaToken: mfaToken)
+        showHome()
+    } catch {
+        showError(error)
+    }
 }
 ```
 
 ### Passwordless, and phone numbers
 
 ```swift
-// A RETURNING user gets a fresh code from requestCode. Without it a code could
-// only be obtained as a side effect of signing up.
-try await BillDogAuth.shared.requestCode(identifier: "+15551234567", kind: "phone")
+// "Send code" button. signUp sends a code only to a NEW user; a returning user
+// gets one from requestCode.
+try await BillDogAuth.shared.requestCode(identifier: "+14155550123", kind: "phone")
+```
 
+```swift
+// Once the user has typed the code
 let session = try await BillDogAuth.shared.attempt(
-    identifier: "+15551234567",
+    identifier: "+14155550123",
     kind: "phone",              // REQUIRED — see below
     strategy: .smsCode,
     code: code
@@ -713,10 +754,14 @@ if let session = await BillDogAuth.shared.restore() {
 } else {
     // nobody is signed in
 }
-BillDogAuth.shared.isSignedIn
-BillDogAuth.shared.authHeaders                              // for your own API
-await BillDogAuth.shared.signOut()                          // "this" | "others" | "all"
 ```
+
+```swift
+// From your "Sign out" button. Lock paid features in your own UI too.
+await BillDogAuth.shared.signOut()   // scope: "this" (default) | "others" | "all"
+```
+
+Send `BillDogAuth.shared.authHeaders` with requests to your own API.
 
 `restore()` returns `nil` rather than throwing. `nil` alone does not mean "not
 signed in": an offline launch, or one before the device's first unlock after a
@@ -727,24 +772,20 @@ screen only when it is `false`.
 
 ### Also available
 
-`BillDogOrganizations` (create, list, members, roles, invitations, domains) and
-`BillDogPasskeys` (register and sign in with Face ID / Touch ID), both in the
-same module.
+All on `BillDogAuth.shared`:
 
-### What the iOS SDK cannot do
+- Organizations: `organizations()`, `createOrganization(name:)`, members, roles, invitations and domains.
+- Passkeys (iOS 16+): `registerPasskey()` and `signInWithPasskey()`.
+- Sign-up: `signUp` sends a code and signs nobody in; `attempt` with that code does. `config()` says whether the project needs a captcha or an invitation, which `signUp` takes as `captchaToken` and `invitationToken`.
+- Passwords: `requestPasswordReset`, `resetPassword` and `changePassword`.
+- `deleteAccount()`, which App Review requires of apps with sign-up. It needs a sign-in from the last 15 minutes, or it throws `BillDogError.reauthenticationRequired`: sign the user in again, then retry.
 
-- **Sign up into a project with bot protection or `invite_only` access.**
-  `signUp` takes no captcha or invitation token, and there is no `config()` to
-  discover that the project requires one — the server answers 400. Use hosted
-  sign-in for those projects until the parameters ship.
-- **Complete a password reset.** Reachable only through a hosted sign-in page.
-- **Delete a user's own account.** Erasure runs through the operator DSAR flow.
+Samples: [iOS guide](https://billdog.io/docs/ios) and [BillDog Auth](https://billdog.io/docs/auth).
 
 ## Requirements
 
 - **iOS 15.0+** — the published XCFrameworks ship device and simulator slices only; there is no macOS slice.
-- Xcode 15.0+
-- Swift 5.7+
+- **Xcode 27.2 or later** — the binaries are built with Swift 6.4.2. Older Xcode versions are not tested.
 
 ## Support
 
