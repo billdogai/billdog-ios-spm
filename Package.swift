@@ -33,18 +33,18 @@ let package = Package(
     targets: [
         .binaryTarget(
             name: "BillDogFull",
-            url: "https://github.com/billdogai/billdog-ios-spm/releases/download/v1.2.1-beta.1/BillDogFull.xcframework.zip",
-            checksum: "33a9e7222eb01d8ec56dc6c1efba77ac37419dd59ea700b05d6827558a3e3788"
+            url: "https://github.com/billdogai/billdog-ios-spm/releases/download/v1.2.1-beta.2/BillDogFull.xcframework.zip",
+            checksum: "8a13ea4be15052cbfc2f732cb2d91c99f0b0dc5674ad882fe9112aa323dc9340"
         ),
         .binaryTarget(
             name: "BillDogEng",
-            url: "https://github.com/billdogai/billdog-ios-spm/releases/download/v1.2.1-beta.1/BillDogEng.xcframework.zip",
-            checksum: "5240e793df5beceebd785ace7ae409e65295cbe2c4a27e5c81af5fe870aff039"
+            url: "https://github.com/billdogai/billdog-ios-spm/releases/download/v1.2.1-beta.2/BillDogEng.xcframework.zip",
+            checksum: "8ca8dae8dc9f9b82826d55b2d2ff0f9652d7f9e26cedeb6f9003b96197eebc76"
         ),
         .binaryTarget(
             name: "BillDogHybrid",
-            url: "https://github.com/billdogai/billdog-ios-spm/releases/download/v1.2.1-beta.1/BillDogHybrid.xcframework.zip",
-            checksum: "fdf130670eacc767d1cd6078708d25ca1484b283bd9384b71531c605f5b1afbc"
+            url: "https://github.com/billdogai/billdog-ios-spm/releases/download/v1.2.1-beta.2/BillDogHybrid.xcframework.zip",
+            checksum: "d64a1b1414c1a036ac9fc52667b48dbcf4594e294dc5dd14a8676bf240a8cf84"
         )
     ]
 )

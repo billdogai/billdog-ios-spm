@@ -8,7 +8,7 @@
 
 [BillDog](https://billdog.io) is an all-in-one Monetization, Engagement, and Data platform built for mobile applications. It combines **Paywalls & Billing**, **Product Analytics**, **Session Replay**, **In-App Messaging**, **Push**, and **Surveys** into a single package.
 
-Current release: **`1.2.1-beta.1`**
+Current release: **`1.2.1-beta.2`**
 
 ---
 
@@ -60,7 +60,7 @@ This repository distributes the SDK as **binary XCFrameworks**. There are two pr
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/billdogai/billdog-ios-spm.git", from: "1.2.1-beta.1")
+    .package(url: "https://github.com/billdogai/billdog-ios-spm.git", from: "1.2.1-beta.2")
 ]
 ```
 
@@ -76,7 +76,7 @@ In Xcode:
 
 1. **File** → **Add Package Dependencies…**
 2. Enter `https://github.com/billdogai/billdog-ios-spm.git`
-3. Choose **Exact Version** `1.2.1-beta.1`.
+3. Choose **Exact Version** `1.2.1-beta.2`.
 4. Add **either** `BillDogFull` **or** `BillDogEng` to your app target.
 
 The package has no dependencies of its own: Lottie is built into `BillDogFull`.
@@ -166,7 +166,7 @@ BillDog.shared.setConsentRequired(true)        // before configure()
 BillDog.shared.setConsentGiven(userAccepted)   // from your consent screen
 ```
 
-That one answer covers analytics, session replay, surveys and messaging. `setConsent(for:granted:)` sets a single purpose. Registering a push token needs the general answer: a `.messaging` yes alone is not enough. For push without tracking, set the purposes the user refused to `false`, then pass the general yes.
+That one answer covers analytics, session replay, surveys and messaging. `setConsent(for:granted:)` sets a single purpose, and `ConsentManager.shared.clearConsent(for:)` makes it follow the general answer again. Registering a push token needs the general answer: a `.messaging` yes alone is not enough. For push without tracking, set the purposes the user refused to `false`, then pass the general yes.
 
 Analytics opt-out is per-module:
 
@@ -273,6 +273,8 @@ struct ContentView: View {
 
 `presentPaywall` loads App Store prices, runs the Buy and Restore buttons and closes the paywall. A `PaywallView` you embed yourself buys and restores only when you pass no `onButtonPress`, and closing it is up to you. With `onButtonPress`, your code handles every tap: `"purchase"`, `"restore"`, `"close"`.
 
+Inside your own `ScrollView`, pass `layout: .inline`: the paywall is as tall as its content and does not scroll by itself.
+
 ### Present a paywall (UIKit)
 
 Every `PaywallPresentationHandler` callback is a closure property; all are optional.
@@ -378,6 +380,10 @@ let id = BillDogEventBus.shared.subscribe(BillDogEventBus.EventTypes.restoreFail
 }
 BillDogEventBus.shared.unsubscribe(id)
 ```
+
+A journey's custom action arrives as `BillDogEventBus.journeyCustomAction`
+(`journey_custom_action`). `BillDogErrorCodes` and `BillDogEvents` hold every
+error code and event name the SDK uses, so you don't have to type one.
 
 ### Your own purchase flow (a `PurchaseController`)
 
@@ -592,7 +598,7 @@ if let presenter = BillDog.getSurveyPresenter() {
 }
 ```
 
-Full signature: `present(surveyId:from:handler:customerId:anonymousId:customVariables:interceptConfig:)` — everything after `from:` is optional. Leave `customerId` out with BillDog Auth, and when your user ids are plain UUIDs. Pass a `SurveyPresentationHandler` for `onPresent` / `onDismiss` / `onComplete` / `onError` / `onNotPresented` / `onAnswerChanged`.
+Full signature: `present(surveyId:from:handler:customerId:anonymousId:customVariables:interceptConfig:)` — everything after `from:` is optional. Leave `customerId` out with BillDog Auth. Pass a `SurveyPresentationHandler` for `onPresent` / `onDismiss` / `onComplete` / `onError` / `onNotPresented` / `onAnswerChanged`.
 
 With `BillDogEng`, keep a presenter of your own:
 
